@@ -296,7 +296,10 @@ export const HomePage: React.FC<HomePageProps> = ({
                         <div className="muted">{formatShortDate(item.date)} • {item.subtitle}</div>
                       </div>
                     </div>
-                    <span className={`num ${item.direction === 'in' ? 'text-receivable' : ''}`} style={{ fontWeight: 700 }}>
+                    <span
+                      className={`num ${item.direction === 'in' ? 'text-receivable' : ''}`}
+                      style={{ fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}
+                    >
                       {item.direction === 'in' ? '+' : ''}
                       {formatINR(item.amountPaise, { decimals: false })}
                     </span>

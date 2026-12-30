@@ -502,7 +502,9 @@ export const LoansPage: React.FC<LoansPageProps> = ({
           <div className="grid-2">
             {([strategy.snowball, strategy.avalanche] as const).map((sim) => (
               <div key={sim.strategy} className="card stack-sm">
-                <h3 style={{ fontSize: 15, textTransform: 'capitalize' }}>{sim.strategy} Payoff Order</h3>
+                <h3 style={{ fontSize: 15 }}>
+                  {sim.strategy === 'snowball' ? 'Snowball' : 'Avalanche'} Payoff Order
+                </h3>
                 {sim.payoffOrder.map((p, idx) => (
                   <div key={p.loanId} className="row-between" style={{ fontSize: 12.5 }}>
                     <span>
@@ -559,10 +561,10 @@ export const LoansPage: React.FC<LoansPageProps> = ({
             </div>
           </div>
 
-          <div className="chip-row">
+          <div className="row-wrap">
             {(
               [
-                ['reducing', 'Reducing Balance (Standard Bank)'],
+                ['reducing', 'Reducing Balance'],
                 ['flat', 'Flat Rate'],
                 ['none', 'Interest-Free (0%)'],
               ] as [InterestType, string][]

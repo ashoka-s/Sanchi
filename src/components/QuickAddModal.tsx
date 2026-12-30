@@ -250,7 +250,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           </button>
         </div>
 
-        <div className="chip-row">
+        <div className="row-wrap">
           {(
             [
               ['expense', 'Expense'],

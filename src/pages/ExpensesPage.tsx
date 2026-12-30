@@ -190,19 +190,24 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({
           ) : (
             <div className="stack-sm">
               {variable.map((exp) => (
-                <div key={exp.id} className="card row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
-                  <div className="stack-sm" style={{ gap: 2 }}>
-                    <div className="row-wrap">
-                      <span style={{ fontWeight: 600 }}>{exp.title}</span>
-                      {exp.autoCategorized && <span className="pill pill-info">Auto</span>}
+                <div key={exp.id} className="card stack-sm" style={{ gap: 10 }}>
+                  <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="row-wrap" style={{ gap: 6 }}>
+                        <span style={{ fontWeight: 600 }}>{exp.title}</span>
+                        {exp.autoCategorized && <span className="pill pill-info">Auto</span>}
+                      </div>
+                      <div className="muted">{formatShortDate(exp.date)} • {exp.method}</div>
                     </div>
-                    <div className="muted">{formatShortDate(exp.date)} • {exp.method}</div>
+                    <span className="num" style={{ fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>
+                      {formatINR(exp.amountPaise, { decimals: false })}
+                    </span>
                   </div>
 
-                  <div className="row-center" style={{ flexWrap: 'wrap' }}>
+                  <div className="row-between" style={{ gap: 8 }}>
                     <select
                       className="select"
-                      style={{ width: 'auto', padding: '5px 8px', fontSize: 12 }}
+                      style={{ flex: 1, minWidth: 0, padding: '6px 10px', fontSize: 12 }}
                       value={exp.category}
                       onChange={async (e) => {
                         const newCat = e.target.value;
@@ -215,11 +220,10 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({
                         <option key={c} value={c}>{c}</option>
                       ))}
                     </select>
-                    <span className="num" style={{ fontWeight: 700, minWidth: 74, textAlign: 'right' }}>
-                      {formatINR(exp.amountPaise, { decimals: false })}
-                    </span>
                     <button
                       className="btn-icon"
+                      aria-label={`Archive ${exp.title}`}
+                      style={{ flexShrink: 0, width: 34, height: 34 }}
                       onClick={async () => {
                         if (confirm(`Archive expense "${exp.title}"?`)) {
                           await onDeleteExpense(exp.id);

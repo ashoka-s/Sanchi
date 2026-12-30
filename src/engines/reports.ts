@@ -264,3 +264,48 @@ export function buildRepaymentExportRows(
     ]);
   return { headers, rows };
 }
+
+export function buildLoansCsvExportRows(
+  loans: Loan[],
+  repayments: Repayment[],
+  contacts: Contact[]
+) {
+  const repaidMap = getActiveRepaidByLoan(repayments);
+  const contactMap = new Map(contacts.map((c) => [c.id, c]));
+  const headers = [
+    'Person / Lender',
+    'Loan Title',
+    'Direction',
+    'Type',
+    'Principal (INR)',
+    'Total Payable (INR)',
+    'Paid (INR)',
+    'Remaining (INR)',
+    'Status',
+    'Note',
+  ];
+  const rows = loans
+    .filter((l) => !l.deletedAt)
+    .map((l) => {
+      const paid = repaidMap.get(l.id) ?? 0;
+      const total = Math.max(l.totalScheduledPaise || 0, l.principalPaise);
+      const remaining = Math.max(0, total - paid);
+      const party =
+        l.kind === 'bank' ? l.lender || 'Bank' : contactMap.get(l.contactId ?? '')?.name || 'Personal';
+      const direction = l.kind === 'personal_given' ? 'lent' : 'borrowed';
+      const type = l.frequency === 'lump_sum' ? 'IOU' : 'EMI';
+      return [
+        party,
+        l.title,
+        direction,
+        type,
+        Math.round(paiseToRupees(l.principalPaise)),
+        Math.round(paiseToRupees(total)),
+        Math.round(paiseToRupees(paid)),
+        Math.round(paiseToRupees(remaining)),
+        l.status === 'active' ? 'Active' : l.status === 'settled' ? 'Settled' : 'Closed',
+        l.notes ?? '',
+      ];
+    });
+  return { headers, rows };
+}

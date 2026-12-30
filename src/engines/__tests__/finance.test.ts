@@ -6,6 +6,8 @@ import { analyzeExpenses, autoCategorizeExpense } from '../expenses';
 import { computeFinancialHealthScore } from '../healthScore';
 import { askSanchiAssistant } from '../assistant';
 import { buildDemoPayload } from '../../db/seedDemo';
+import { convertLegacyUdhaariBackup, isLegacyUdhaariArray } from '../legacyImport';
+import { buildLoansCsvExportRows } from '../reports';
 
 describe('Sanchi financial engines', () => {
   it('converts rupees to integer paise cleanly without float drift', () => {
@@ -113,5 +115,52 @@ describe('Sanchi financial engines', () => {
 
     const rFree = askSanchiAssistant('When can I become debt-free?', ctx);
     expect(rFree.intent).toBe('debt_free_date');
+  });
+
+  it('converts legacy Udhaari HTML array JSON backups accurately', () => {
+    const legacy = [
+      {
+        id: 'legacy_1',
+        direction: 'lent' as const,
+        person: 'Ravi Kumar',
+        note: 'Equipment loan',
+        structure: 'emi' as const,
+        principal: 100000,
+        interestType: 'reducing' as const,
+        rate: 12,
+        tenure: 12,
+        startDate: '2026-01-01',
+        paidInstallments: [1, 2],
+        payments: [],
+      },
+      {
+        id: 'legacy_2',
+        direction: 'borrowed' as const,
+        person: 'Meera Joshi',
+        note: 'Trip split',
+        structure: 'iou' as const,
+        principal: 15000,
+        dueDate: '2026-12-31',
+        payments: [{ id: 'p1', amount: 5000, date: '2026-02-01', note: 'UPI part' }],
+      },
+    ];
+    expect(isLegacyUdhaariArray(legacy)).toBe(true);
+    expect(isLegacyUdhaariArray({ app: 'Sanchi', schemaVersion: 1 })).toBe(false);
+
+    const payload = convertLegacyUdhaariBackup(legacy);
+    expect(payload.contacts.length).toBe(2);
+    expect(payload.loans.length).toBe(2);
+    expect(payload.repayments.length).toBe(3);
+    expect(payload.loans[0].kind).toBe('personal_given');
+    expect(payload.loans[1].kind).toBe('personal_taken');
+    expect(payload.loans[1].principalPaise).toBe(15000_00);
+  });
+
+  it('builds simple spreadsheet-ready loan CSV rows', () => {
+    const demo = buildDemoPayload();
+    const { headers, rows } = buildLoansCsvExportRows(demo.loans, demo.repayments, demo.contacts);
+    expect(headers).toContain('Person / Lender');
+    expect(headers).toContain('Remaining (INR)');
+    expect(rows.length).toBe(demo.loans.length);
   });
 });

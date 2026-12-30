@@ -159,6 +159,15 @@ export function App() {
               setMoreInitialSection('health');
               setActiveTab('more');
             }}
+            onOpenQuickAdd={() => setQuickAddMode('loan')}
+            onOpenBackup={() => {
+              setMoreInitialSection('menu');
+              setActiveTab('more');
+            }}
+            onLoadSampleData={async () => {
+              await data.loadDemoData();
+              showToast('Sample data loaded!');
+            }}
           />
         )}
 
@@ -209,6 +218,7 @@ export function App() {
             settings={data.settings}
             healthReport={healthReport}
             incomeSources={data.incomeSources}
+            contacts={data.contacts}
             loans={data.loans}
             repayments={data.repayments}
             expenses={data.expenses}

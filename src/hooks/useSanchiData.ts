@@ -100,8 +100,7 @@ export function useSanchiData() {
     (async () => {
       const existing = await db.settings.get('default');
       if (!existing) {
-        const demo = buildDemoPayload();
-        await importFullPayload(demo);
+        await db.settings.put(createDefaultSettings());
       }
       if (active) await reload();
     })();

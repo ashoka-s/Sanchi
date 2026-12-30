@@ -73,8 +73,8 @@ export function createDefaultSettings(): AppSettings {
     },
     pinHash: null,
     pinSalt: null,
-    isDemoData: true,
-    onboardingCompleted: false,
+    isDemoData: false,
+    onboardingCompleted: true,
     lastBackupAt: null,
     updatedAt: new Date().toISOString(),
   };
@@ -209,14 +209,6 @@ export async function wipeAllData(keepFreshSettings = true): Promise<void> {
         fresh.isDemoData = false;
         fresh.onboardingCompleted = true;
         await db.settings.put(fresh);
-        await db.auditLog.add({
-          id: `aud_${Date.now()}`,
-          entityType: 'backup',
-          entityId: 'workspace',
-          action: 'wipe',
-          summary: 'Started fresh workspace (all previous records cleared).',
-          timestamp: new Date().toISOString(),
-        });
       }
     }
   );

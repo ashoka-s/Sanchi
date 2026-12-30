@@ -30,6 +30,9 @@ interface HomePageProps {
   onSelectContact: (contact: Contact) => void;
   onOpenAssistant: () => void;
   onOpenHealthDetail: () => void;
+  onOpenQuickAdd: () => void;
+  onOpenBackup: () => void;
+  onLoadSampleData: () => Promise<void>;
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
@@ -47,8 +50,17 @@ export const HomePage: React.FC<HomePageProps> = ({
   onSelectContact,
   onOpenAssistant,
   onOpenHealthDetail,
+  onOpenQuickAdd,
+  onOpenBackup,
+  onLoadSampleData,
 }) => {
   const [showDtiInfo, setShowDtiInfo] = useState(false);
+
+  const isEmptyDatabase =
+    loans.length === 0 &&
+    contacts.length === 0 &&
+    expenseAnalytics.currentMonthTotalPaise === 0 &&
+    debtOverview.monthlyIncomePaise === 0;
 
   const includeInterest = settings.includeInterestInOverview;
   const excludePT = settings.excludePassThroughInEffectiveDti;
@@ -97,6 +109,28 @@ export const HomePage: React.FC<HomePageProps> = ({
           Ask Sanchi Assistant
         </button>
       </div>
+
+      {isEmptyDatabase && (
+        <section className="card stack-md" id="empty-db-welcome">
+          <div>
+            <h2 style={{ fontSize: 18 }}>Your database is clean & ready</h2>
+            <p className="page-subtitle">
+              Start fresh by adding your first loan or expense, import an existing JSON backup, or load optional sample data to explore.
+            </p>
+          </div>
+          <div className="row-wrap">
+            <button className="btn btn-primary" onClick={onOpenQuickAdd}>
+              Add First Entry
+            </button>
+            <button className="btn btn-secondary" onClick={onOpenBackup}>
+              Import Backup (JSON)
+            </button>
+            <button className="btn btn-ghost" onClick={onLoadSampleData}>
+              Load Sample Data
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Top Row: DTI / FOIR Card + Health Score Snapshot */}
       <div className="grid-2">

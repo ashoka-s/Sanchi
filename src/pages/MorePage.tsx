@@ -19,6 +19,7 @@ import {
 import type {
   AppSettings,
   AuditEntry,
+  Contact,
   EncryptedBackupEnvelope,
   Expense,
   IncomeSource,
@@ -28,8 +29,10 @@ import type {
 } from '../types/finance';
 import type { FinancialHealthReport } from '../engines/healthScore';
 import { decryptBackup, encryptBackup, hashPin } from '../engines/crypto';
+import { convertLegacyUdhaariBackup, isLegacyUdhaariArray } from '../engines/legacyImport';
 import {
   buildExpenseExportRows,
+  buildLoansCsvExportRows,
   buildRepaymentExportRows,
   exportCsv,
   exportExcel,
@@ -38,6 +41,7 @@ import {
 } from '../engines/reports';
 import { requestBrowserNotificationPermission } from '../engines/reminders';
 import { addMonthsISO, formatShortDate, paiseToRupees, rupeesToPaise, todayISO } from '../engines/money';
+import { ConfirmModal } from '../components/ConfirmModal';
 
 type MoreSection = 'menu' | 'health' | 'reports' | 'security' | 'audit' | 'prefs';
 
@@ -46,6 +50,7 @@ interface MorePageProps {
   settings: AppSettings;
   healthReport: FinancialHealthReport;
   incomeSources: IncomeSource[];
+  contacts: Contact[];
   loans: Loan[];
   repayments: Repayment[];
   expenses: Expense[];
@@ -66,6 +71,7 @@ export const MorePage: React.FC<MorePageProps> = ({
   settings,
   healthReport,
   incomeSources,
+  contacts,
   loans,
   repayments,
   expenses,
@@ -89,8 +95,19 @@ export const MorePage: React.FC<MorePageProps> = ({
   // Security / Backup / PIN state
   const [backupPass, setBackupPass] = useState('');
   const [restorePass, setRestorePass] = useState('');
+  const [pendingEncrypted, setPendingEncrypted] = useState<EncryptedBackupEnvelope | null>(null);
   const [newPin, setNewPin] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const simpleFileRef = useRef<HTMLInputElement>(null);
+
+  // Confirm modal state
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    destructive?: boolean;
+    action: () => Promise<void>;
+  } | null>(null);
 
   // Prefs state
   const primaryIncome = incomeSources.find((i) => i.isActive);
@@ -128,7 +145,13 @@ export const MorePage: React.FC<MorePageProps> = ({
     const payload = await onExportFullPayload();
     downloadJsonFile(payload, `sanchi-backup-${todayISO()}.json`);
     await onMarkBackupDone();
-    onToast('JSON backup downloaded!');
+    onToast('Backup exported');
+  };
+
+  const handleLoansCsvExport = () => {
+    const { headers, rows } = buildLoansCsvExportRows(loans, repayments, contacts);
+    exportCsv(`sanchi-statement-${todayISO()}.csv`, headers, rows);
+    onToast('CSV statement downloaded');
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -136,24 +159,57 @@ export const MorePage: React.FC<MorePageProps> = ({
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as EncryptedBackupEnvelope | SanchiExportPayload;
-      if ('encrypted' in parsed && parsed.encrypted) {
+      const parsed = JSON.parse(text) as unknown;
+
+      // 1. Encrypted Sanchi JSON
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        'encrypted' in parsed &&
+        (parsed as EncryptedBackupEnvelope).encrypted
+      ) {
+        const envelope = parsed as EncryptedBackupEnvelope;
         if (!restorePass) {
-          onToast('Enter your backup passphrase first, then re-select the file.');
+          setPendingEncrypted(envelope);
           return;
         }
-        const dec = await decryptBackup(parsed, restorePass);
+        const dec = await decryptBackup(envelope, restorePass);
         await onRestorePayload(dec);
         setRestorePass('');
-        onToast('Encrypted backup restored cleanly!');
-      } else {
-        await onRestorePayload(parsed as SanchiExportPayload);
-        onToast('Backup restored cleanly!');
+        onToast(`Imported encrypted backup (${dec.loans.length} loans)`);
+        return;
       }
+
+      // 2. Legacy single-file Udhaari HTML array backup
+      if (isLegacyUdhaariArray(parsed)) {
+        const converted = convertLegacyUdhaariBackup(parsed, settings);
+        await onRestorePayload(converted);
+        onToast(`Imported ${converted.loans.length} loan entry(s)`);
+        return;
+      }
+
+      // 3. Standard Sanchi v1 JSON backup
+      const payload = parsed as SanchiExportPayload;
+      await onRestorePayload(payload);
+      onToast(`Restored backup (${payload.loans?.length ?? 0} loans)`);
     } catch (err) {
-      onToast((err as Error).message || 'Could not import backup.');
+      onToast((err as Error).message || 'Invalid backup file');
     } finally {
       e.target.value = '';
+    }
+  };
+
+  const handleUnlockPendingEncrypted = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingEncrypted || !restorePass) return;
+    try {
+      const dec = await decryptBackup(pendingEncrypted, restorePass);
+      await onRestorePayload(dec);
+      setPendingEncrypted(null);
+      setRestorePass('');
+      onToast(`Restored encrypted backup (${dec.loans.length} loans)`);
+    } catch (err) {
+      onToast((err as Error).message || 'Incorrect passphrase');
     }
   };
 
@@ -263,6 +319,109 @@ export const MorePage: React.FC<MorePageProps> = ({
               </div>
               <span className="pill pill-neutral">Edit</span>
             </button>
+          </div>
+
+          {/* Simple Backup & Export (1-tap JSON / CSV matching user's preferred layout) */}
+          <div style={{ marginTop: 4 }}>
+            <div className="settings-group-label">Backup & Export</div>
+            <div className="settings-group">
+              <button
+                id="simple-export-json-btn"
+                type="button"
+                className="settings-row"
+                onClick={handlePlainExport}
+              >
+                <div>
+                  <div className="settings-row-title">Export Backup (JSON)</div>
+                  <div className="settings-row-sub">Save a full restore file to your device</div>
+                </div>
+                <span className="settings-row-action">Export</span>
+              </button>
+
+              <label className="settings-row" htmlFor="simple-import-json-input">
+                <div>
+                  <div className="settings-row-title">Import Backup (JSON)</div>
+                  <div className="settings-row-sub">Restore from a Sanchi or Udhaari JSON backup</div>
+                </div>
+                <span className="settings-row-action">Import</span>
+                <input
+                  ref={simpleFileRef}
+                  id="simple-import-json-input"
+                  type="file"
+                  accept=".json,application/json"
+                  style={{ display: 'none' }}
+                  onChange={handleImportFile}
+                />
+              </label>
+
+              <button
+                id="simple-export-csv-btn"
+                type="button"
+                className="settings-row"
+                onClick={handleLoansCsvExport}
+              >
+                <div>
+                  <div className="settings-row-title">Export Statement (CSV)</div>
+                  <div className="settings-row-sub">Spreadsheet-ready summary of all loans</div>
+                </div>
+                <span className="settings-row-action">Download</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Simple Data Management */}
+          <div>
+            <div className="settings-group-label">Data Management</div>
+            <div className="settings-group">
+              <button
+                id="simple-load-sample-btn"
+                type="button"
+                className="settings-row"
+                onClick={() =>
+                  setConfirmState({
+                    title: 'Load Sample Data?',
+                    message: 'This will replace your current database with synthetic sample entries for testing.',
+                    confirmLabel: 'Load Sample Data',
+                    destructive: false,
+                    action: async () => {
+                      await onLoadDemoData();
+                      onToast('Sample data loaded');
+                    },
+                  })
+                }
+              >
+                <span className="settings-row-title" style={{ color: 'var(--accent)' }}>
+                  Reset / Load Sample Data
+                </span>
+              </button>
+
+              <button
+                id="simple-clear-all-btn"
+                type="button"
+                className="settings-row"
+                onClick={() =>
+                  setConfirmState({
+                    title: 'Clean Database?',
+                    message:
+                      'This will permanently delete all loans, contacts, expenses, budgets, goals, and history from this device.',
+                    confirmLabel: 'Clear All Data',
+                    destructive: true,
+                    action: async () => {
+                      await onStartFresh();
+                      onToast('Database cleaned — all data cleared');
+                    },
+                  })
+                }
+              >
+                <div>
+                  <div className="settings-row-title" style={{ color: 'var(--danger)' }}>
+                    Clear All Data
+                  </div>
+                  <div className="settings-row-sub">Start with a completely clean empty database</div>
+                </div>
+                <span className="settings-row-action danger">Clean</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -478,25 +637,38 @@ export const MorePage: React.FC<MorePageProps> = ({
             <div className="row-wrap">
               <button
                 className="btn btn-secondary"
-                onClick={async () => {
-                  if (confirm('Replace current records with synthetic Sanchi demo data?')) {
-                    await onLoadDemoData();
-                    onToast('Demo dataset loaded!');
-                  }
-                }}
+                onClick={() =>
+                  setConfirmState({
+                    title: 'Load Sample Data?',
+                    message: 'Replace current records with synthetic Sanchi sample data?',
+                    confirmLabel: 'Load Sample Data',
+                    destructive: false,
+                    action: async () => {
+                      await onLoadDemoData();
+                      onToast('Sample data loaded');
+                    },
+                  })
+                }
               >
                 <RefreshCw size={15} /> Reload Demo Data
               </button>
               <button
                 className="btn btn-danger"
-                onClick={async () => {
-                  if (confirm('Wipe ALL records and start a completely empty workspace? Export a backup first if needed.')) {
-                    await onStartFresh();
-                    onToast('Workspace wiped — started fresh!');
-                  }
-                }}
+                onClick={() =>
+                  setConfirmState({
+                    title: 'Clean Database?',
+                    message:
+                      'Permanently delete all loans, contacts, expenses, budgets, goals, and history? Export a backup first if needed.',
+                    confirmLabel: 'Clear All Data',
+                    destructive: true,
+                    action: async () => {
+                      await onStartFresh();
+                      onToast('Database cleaned — all data cleared');
+                    },
+                  })
+                }
               >
-                <Trash2 size={15} /> Wipe All & Start Fresh
+                <Trash2 size={15} /> Clean Database (Clear All)
               </button>
             </div>
           </div>
@@ -655,6 +827,48 @@ export const MorePage: React.FC<MorePageProps> = ({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        open={confirmState !== null}
+        title={confirmState?.title ?? ''}
+        message={confirmState?.message ?? ''}
+        confirmLabel={confirmState?.confirmLabel}
+        destructive={confirmState?.destructive}
+        onConfirm={async () => {
+          if (confirmState) await confirmState.action();
+        }}
+        onCancel={() => setConfirmState(null)}
+      />
+
+      {pendingEncrypted && (
+        <div className="modal-backdrop" onClick={() => setPendingEncrypted(null)} role="dialog" aria-modal="true">
+          <form
+            className="modal-panel stack-md"
+            style={{ maxWidth: 400 }}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleUnlockPendingEncrypted}
+          >
+            <h3>Decrypt Backup</h3>
+            <p className="muted">This JSON backup is encrypted. Enter its passphrase to restore.</p>
+            <input
+              className="input"
+              type="password"
+              autoFocus
+              placeholder="Backup passphrase"
+              value={restorePass}
+              onChange={(e) => setRestorePass(e.target.value)}
+            />
+            <div className="grid-2">
+              <button type="button" className="btn btn-secondary" onClick={() => setPendingEncrypted(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={!restorePass}>
+                Decrypt & Restore
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
